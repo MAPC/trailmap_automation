@@ -36,4 +36,31 @@ gisdata2 (*_publish)                    publication
 ArcGIS Online vector tile cache         item bfcb5618827f4cf2a40e2bdad2554513
 ```
 
+`gisdata2` feeds the ArcGIS Server feature services behind the community Profile and Dashboard. The
+AGOL tile cache is a **snapshot taken at build time** which is why stage 4 must run after Stage 3 and
+it doesn't read the database live.
+
+## What each stage does
+
+**1. Split and Join:** Splits every trail segments at municipal boundaries so each segment belongs to one town assignes `muni_id` from the overlay, with a nearest-municipality fallback and `muni_id = 999` for genuinely out-of-state segments merges back false splits; splits at trail-trail intersections (not for landline); applies a 50 m landline `reg_name` lookup to unnamed segments; recalculates `length_ft`. Writes `*_split` and a row per layer to `split_log`.
+
+**2. Push:** Tier 1 QA/QC on the split output, then replaces the transactional table's contents inside an `arcpy.da.Editor` session so a failure rolls back rather than leaving the table empty.
+
+**3. Publish:** Transactional to publication, dropping `muni_id = 999` records — they have no municipality to aggregate to. Writes `publication_log`.
+
+**4. Vector tiles:** Builds a `.vtpk`, uploads it, and calls `gis.content.replace_service()` so the live item keeps its ID and URL. Prunes old generations, keeping `KEEP_GENERATIONS = 2`.
+
+### Exit codes
+
+Defined once in `notify.py`. A scheduled task reads the exit code and nothing else.
+
+| Code | Meaning                                           | Slack                                                   |
+| ---- | ------------------------------------------------- | ------------------------------------------------------- |
+| 0    | Succeeded                                         | silent — except stage 4, which posts a weekly heartbeat |
+| 1    | A layer or a step failed                          | FAILED                                                  |
+| 2    | Upstream stage missing or stale — declined to run | BLOCKED                                                 |
+| 3    | Ran, wrote nothing by design (dry run)            | NOTHING WRITTEN                                         |
+
+Code 3 exists for a specific trap: `CONFIRM_REMOVALS = False` validates and writes nothing, so a scheduled run with that flag left off would publish nothing and look like success.
+
 ---

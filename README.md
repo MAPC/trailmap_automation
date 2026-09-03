@@ -31,7 +31,7 @@ gisdata (*_edit)                        transactional
     v
 gisdata2 (*_publish)                    publication
     |
-    | 4. publish_vector_tiles.py        52.86.211.230
+    | 4. publish_vector_tiles.py        aws hosted machine
     v
 ArcGIS Online vector tile cache         item bfcb5618827f4cf2a40e2bdad2554513
 ```

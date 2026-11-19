@@ -14,6 +14,7 @@ import arcpy
 from dotenv import load_dotenv
 
 import db_connection
+import trail_name_cleanup
 from notify import notify, EXIT_OK, EXIT_FAILED, EXIT_GUARD, EXIT_NOOP
 from config import (
     FILE_GDB,
@@ -65,6 +66,10 @@ SPLIT_OUTPUT_GDB = WORK_GDB
 # read it over the connection it already has.
 SPLIT_LOG_TABLE = "split_log"
 WRITE_SPLIT_LOG = True
+
+# Clean reg_name on the working copy: spacing, and the renames listed in
+# trail_name_rules.csv.
+CLEAN_TRAIL_NAMES = True
 
 LAYERS = [
     # landline is a corridor reference layer, not a trail: crossings are
@@ -1501,6 +1506,14 @@ def run_split_pipeline():
     src_counts = {}
     split_log_path = ensure_split_log(sde_path) if WRITE_SPLIT_LOG else None
 
+    name_rules = None
+    if CLEAN_TRAIL_NAMES:
+        try:
+            name_rules = trail_name_cleanup.load_rules()
+            log.info(f"Trail name cleanup on: {len(name_rules)} rename rule(s)")
+        except trail_name_cleanup.RulesError as e:
+            log.warning(f"Trail name cleanup skipped for this run: {e}")
+
     for layer in LAYERS:
         name = layer["name"]
         log.info(f"\n{'=' * 40}")
@@ -1564,6 +1577,13 @@ def run_split_pipeline():
             autogenerate_names(name, final_fc, layer["muni_boundary_path"])
         else:
             log.info(f"[{name}] Auto-naming DISABLED for this layer (allow_autoname=False): unnamed segments left unnamed rather than writing placeholders into reg_name")
+
+        # Cleans reg_name after naming, before length_ft.
+        if name_rules is not None:
+            try:
+                trail_name_cleanup.clean_reg_names(name, final_fc, name_rules)
+            except Exception as e:
+                log.warning(f"[{name}] Trail name cleanup failed, names left as they were: {e}")
 
         # FATAL if it fails: length_ft drives the mileage on every Community
         # Profile and the Dashboard view. Caught here so one layer failing does
